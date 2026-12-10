@@ -61,6 +61,7 @@ USER_AGENT: str = "Mozilla/5.0"
 OPEN_METEO_WEATHER_URL: str = (
     "https://api.open-meteo.com/v1/forecast"
     "?latitude=28.30111&longitude=-16.51056&elevation=2390"
+    "&models=icon_seamless,ecmwf_ifs"
     "&current=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,"
     "cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,"
     "wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure"
@@ -527,16 +528,36 @@ def get_visibility_curves(night_date_str: str) -> dict[str, Any]:
     return result
 
 
+def _series_at(hourly: dict[str, Any], key: str, idx: int) -> Any:
+    """Extrae de forma segura un valor horario por indice sin lanzar errores."""
+    arr = hourly.get(key)
+    if isinstance(arr, list) and 0 <= idx < len(arr):
+        return arr[idx]
+    return None
+
+
 def parse_weather_summary(
     meteo_bundle: dict[str, Any],
     night_date_str: str,
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
-    """Extrae condiciones actuales y serie horaria nocturna de Open-Meteo."""
+    """Extrae condiciones actuales y serie horaria nocturna dual (ICON + ECMWF)."""
     w_raw = meteo_bundle.get("weather") or {}
     aq_raw = meteo_bundle.get("air_quality") or {}
 
     w_cur = w_raw.get("current") or {}
     aq_cur = aq_raw.get("current") or {}
+    w_hourly = w_raw.get("hourly") or {}
+    w_times: list[str] = w_hourly.get("time") or []
+
+    # Localizar indice horario actual para leer capas de ECMWF IFS (9 km)
+    cur_time_str = str(w_cur.get("time") or "")
+    cur_hour_iso = f"{cur_time_str[:13]}:00" if len(cur_time_str) >= 13 else ""
+    if cur_hour_iso and cur_hour_iso in w_times:
+        cur_hour_idx = w_times.index(cur_hour_iso)
+    elif w_times:
+        cur_hour_idx = 0
+    else:
+        cur_hour_idx = -1
 
     weather = {
         "time_ut": w_cur.get("time"),
@@ -548,6 +569,10 @@ def parse_weather_summary(
         "cloud_low_pct": w_cur.get("cloud_cover_low"),
         "cloud_mid_pct": w_cur.get("cloud_cover_mid"),
         "cloud_high_pct": w_cur.get("cloud_cover_high"),
+        "cloud_ecmwf_total_pct": _series_at(w_hourly, "cloud_cover_ecmwf_ifs", cur_hour_idx),
+        "cloud_ecmwf_low_pct": _series_at(w_hourly, "cloud_cover_low_ecmwf_ifs", cur_hour_idx),
+        "cloud_ecmwf_mid_pct": _series_at(w_hourly, "cloud_cover_mid_ecmwf_ifs", cur_hour_idx),
+        "cloud_ecmwf_high_pct": _series_at(w_hourly, "cloud_cover_high_ecmwf_ifs", cur_hour_idx),
         "wind_speed_kmh": w_cur.get("wind_speed_10m"),
         "wind_gusts_kmh": w_cur.get("wind_gusts_10m"),
         "wind_dir_deg": w_cur.get("wind_direction_10m"),
@@ -570,8 +595,6 @@ def parse_weather_summary(
     start_iso = (night_start_dt + timedelta(hours=17)).strftime("%Y-%m-%dT%H:00")
     end_iso = (night_start_dt + timedelta(hours=32)).strftime("%Y-%m-%dT%H:00")
 
-    w_hourly = w_raw.get("hourly") or {}
-    w_times: list[str] = w_hourly.get("time") or []
     aq_hourly = aq_raw.get("hourly") or {}
     aq_times: list[str] = aq_hourly.get("time") or []
     aq_by_time: dict[str, tuple[float | None, float | None]] = {}
@@ -590,14 +613,16 @@ def parse_weather_summary(
                 {
                     "time_ut": t_str[11:16],
                     "iso_ut": t_str,
-                    "temp_c": (w_hourly.get("temperature_2m") or [None])[idx],
-                    "humidity_pct": (w_hourly.get("relative_humidity_2m") or [None])[idx],
-                    "cloud_total_pct": (w_hourly.get("cloud_cover") or [None])[idx],
-                    "cloud_low_pct": (w_hourly.get("cloud_cover_low") or [None])[idx],
-                    "cloud_mid_pct": (w_hourly.get("cloud_cover_mid") or [None])[idx],
-                    "cloud_high_pct": (w_hourly.get("cloud_cover_high") or [None])[idx],
-                    "wind_speed_kmh": (w_hourly.get("wind_speed_10m") or [None])[idx],
-                    "wind_gusts_kmh": (w_hourly.get("wind_gusts_10m") or [None])[idx],
+                    "temp_c": _series_at(w_hourly, "temperature_2m_icon_seamless", idx),
+                    "humidity_pct": _series_at(w_hourly, "relative_humidity_2m_icon_seamless", idx),
+                    "cloud_total_pct": _series_at(w_hourly, "cloud_cover_icon_seamless", idx),
+                    "cloud_low_pct": _series_at(w_hourly, "cloud_cover_low_icon_seamless", idx),
+                    "cloud_mid_pct": _series_at(w_hourly, "cloud_cover_mid_icon_seamless", idx),
+                    "cloud_high_pct": _series_at(w_hourly, "cloud_cover_high_icon_seamless", idx),
+                    "cloud_ecmwf_total_pct": _series_at(w_hourly, "cloud_cover_ecmwf_ifs", idx),
+                    "cloud_ecmwf_high_pct": _series_at(w_hourly, "cloud_cover_high_ecmwf_ifs", idx),
+                    "wind_speed_kmh": _series_at(w_hourly, "wind_speed_10m_icon_seamless", idx),
+                    "wind_gusts_kmh": _series_at(w_hourly, "wind_gusts_10m_icon_seamless", idx),
                     "dust_ug_m3": d_val,
                     "aod": a_val,
                 }
@@ -653,12 +678,24 @@ def evaluate_dome_status(
             yellow_reasons.append(f"Rachas fuertes ({gust:.1f} km/h, cierre > {GUST_CLOSE_KMH:.0f} km/h).")
 
     if cloud_low is not None and cloud_low >= 50.0:
-        yellow_reasons.append(f"Nube baja significativa ({cloud_low:.0f}%).")
+        yellow_reasons.append(f"Nube baja significativa ICON ({cloud_low:.0f}%).")
     elif cloud_mid is not None and cloud_mid >= 50.0:
-        yellow_reasons.append(f"Nubosidad media ({cloud_mid:.0f}%).")
-    elif cloud_high is not None and cloud_high >= 50.0:
+        yellow_reasons.append(f"Nubosidad media ICON ({cloud_mid:.0f}%).")
+
+    cloud_icon_tot = weather.get("cloud_total_pct")
+    cloud_ecmwf_tot = weather.get("cloud_ecmwf_total_pct")
+    cloud_ecmwf_hi = weather.get("cloud_ecmwf_high_pct")
+    if (
+        (cloud_icon_tot is not None and cloud_icon_tot >= 40.0)
+        or (cloud_ecmwf_tot is not None and cloud_ecmwf_tot >= 40.0)
+        or (cloud_high is not None and cloud_high >= 50.0)
+    ):
+        ec_t = f"{cloud_ecmwf_tot:.0f}%" if cloud_ecmwf_tot is not None else "--"
+        ec_h = f"{cloud_ecmwf_hi:.0f}%" if cloud_ecmwf_hi is not None else "--"
+        ic_t = f"{cloud_icon_tot:.0f}%" if cloud_icon_tot is not None else "--"
+        ic_h = f"{cloud_high:.0f}%" if cloud_high is not None else "--"
         yellow_reasons.append(
-            f"Cirros altos ({cloud_high:.0f}%): apto para observar con fotometria diferencial Gaia DR3."
+            f"Nubosidad — ECMWF 9km: {ec_t} (A:{ec_h}) vs ICON: {ic_t} (A:{ic_h})."
         )
 
     if dust is not None:

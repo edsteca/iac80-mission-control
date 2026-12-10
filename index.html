@@ -544,9 +544,9 @@
     </div>
 
     <div class="card">
-      <div class="card-header"><span>Nubosidad por Capas</span><span>Baja / Media / Alta</span></div>
-      <div class="metric-big mono" id="valCloud">-- %</div>
-      <div class="metric-sub mono" id="subCloudLayers">B: --% · M: --% · A: --%</div>
+      <div class="card-header"><span>Nubosidad (ECMWF / ICON)</span><span>B / M / A</span></div>
+      <div class="metric-big mono" id="valCloud" style="font-size:19px;">EC --% · IC --%</div>
+      <div class="metric-sub mono" id="subCloudLayers">ECMWF: B -- · M -- · A --<br/>ICON: B -- · M -- · A --</div>
       <div class="bar-bg"><div class="bar-fill" id="barCloud"></div></div>
     </div>
 
@@ -621,13 +621,14 @@
       <div class="card">
         <div class="panel-title">
           <h2>Meteograma Nocturno (17:00–08:00 UT)</h2>
-          <span class="mono" style="font-size:11px;color:var(--muted);">RH % · Rachas km/h · Nube alta %</span>
+          <span class="mono" style="font-size:11px;color:var(--muted);">RH % · Rachas km/h · Nube ECMWF vs ICON %</span>
         </div>
         <div class="svg-wrap" id="meteoChartWrap"></div>
         <div class="legend-row">
           <span class="legend-item"><span class="legend-swatch" style="background:#38bdf8;"></span>Humedad (%)</span>
           <span class="legend-item"><span class="legend-swatch" style="background:#f59e0b;"></span>Rachas (km/h)</span>
-          <span class="legend-item"><span class="legend-swatch" style="background:#a78bfa;"></span>Nube alta / cirros (%)</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#34d399;"></span>ECMWF 9km Total (%)</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#a78bfa;"></span>ICON Total (%)</span>
           <span class="legend-item"><span class="legend-swatch" style="background:#ef4444;"></span>Hora actual UT</span>
         </div>
       </div>
@@ -657,7 +658,7 @@
   </main>
 
   <footer>
-    <span>Fuente meteo: Modelo/Análisis Open-Meteo ECMWF + CAMS @ 2390 m (28.3011° N, 16.5106° W). Contrastar seeing DIMMA y sensor de cúpula en panel local OT.</span>
+    <span>Fuente meteo: Open-Meteo Dual-Model (ECMWF IFS 9 km + ICON DWD) + CAMS @ 2390 m (28.3011° N, 16.5106° W). Contrastar seeing DIMMA y sensor de cúpula en panel local OT.</span>
     <span>Efemérides exactas: Astropy ICRS → AltAz (IAC80 HA [-5.18 h, +5.22 h], Dec [-40°, +84°]) · © 2026 Edward Camelo (@edsteca) · MIT License.</span>
   </footer>
 
@@ -868,9 +869,11 @@
 
       const rhPts = hourly.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.humidity_pct).toFixed(1)}`).join(" ");
       const gustPts = hourly.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.wind_gusts_kmh).toFixed(1)}`).join(" ");
-      const cloudPts = hourly.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.cloud_high_pct).toFixed(1)}`).join(" ");
+      const iconPts = hourly.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.cloud_total_pct).toFixed(1)}`).join(" ");
+      const ecmwfPts = hourly.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.cloud_ecmwf_total_pct).toFixed(1)}`).join(" ");
 
-      svg += `<polyline fill="none" stroke="#a78bfa" stroke-width="1.8" points="${cloudPts}"/>`;
+      svg += `<polyline fill="none" stroke="#a78bfa" stroke-width="1.8" points="${iconPts}"/>`;
+      svg += `<polyline fill="none" stroke="#34d399" stroke-width="2.2" stroke-dasharray="5 3" points="${ecmwfPts}"/>`;
       svg += `<polyline fill="none" stroke="#f59e0b" stroke-width="2" points="${gustPts}"/>`;
       svg += `<polyline fill="none" stroke="#38bdf8" stroke-width="2.2" points="${rhPts}"/>`;
 
@@ -916,9 +919,10 @@
       const domeRh = document.getElementById("inDomeRH").value.trim();
       const rh = domeRh || (latestState.weather.humidity_pct !== null ? String(Math.round(latestState.weather.humidity_pct)) : "--");
       const wind = latestState.weather.wind_speed_kmh !== null ? `${latestState.weather.wind_speed_kmh.toFixed(1)} km/h ${latestState.weather.wind_cardinal}` : "--";
-      const cloudH = latestState.weather.cloud_high_pct !== null ? `${Math.round(latestState.weather.cloud_high_pct)}% altos` : "--";
+      const ecStr = latestState.weather.cloud_ecmwf_total_pct !== null ? String(Math.round(latestState.weather.cloud_ecmwf_total_pct)) : "--";
+      const icStr = latestState.weather.cloud_total_pct !== null ? String(Math.round(latestState.weather.cloud_total_pct)) : "--";
       const pos6 = document.getElementById("inFilterPos6").value;
-      const row = `| **${ut}** | ${seeing}" | ${rh}% | ${wind} | Nube total ${latestState.weather.cloud_total_pct ?? "--"}% (${cloudH}) | Bloque: ${latestState.campaign.active_block.title}; Pos.6: ${pos6} |`;
+      const row = `| **${ut}** | ${seeing}" | ${rh}% | ${wind} | Nube ECMWF ${ecStr}% / ICON ${icStr}% | Bloque: ${latestState.campaign.active_block.title}; Pos.6: ${pos6} |`;
       copyText(row, "Fila Meteo copiada para el Night Log");
     }
 
@@ -998,10 +1002,17 @@
       document.getElementById("subPress").textContent = `Presión: ${w.pressure_hpa !== null ? w.pressure_hpa.toFixed(1) : "--"} hPa`;
       setBar("barGust", ((w.wind_gusts_kmh || 0) / 60) * 100, 75, 92);
 
-      document.getElementById("valCloud").textContent = w.cloud_total_pct !== null ? `${w.cloud_total_pct.toFixed(0)} %` : "-- %";
-      document.getElementById("subCloudLayers").textContent =
-        `B: ${w.cloud_low_pct ?? "--"}% · M: ${w.cloud_mid_pct ?? "--"}% · A: ${w.cloud_high_pct ?? "--"}%`;
-      setBar("barCloud", w.cloud_low_pct || w.cloud_mid_pct || (w.cloud_total_pct ? w.cloud_total_pct * 0.6 : 0), 50, 85);
+      const ecTot = w.cloud_ecmwf_total_pct;
+      const icTot = w.cloud_total_pct;
+      const ecTxt = ecTot !== null ? `${Math.round(ecTot)}%` : "--%";
+      const icTxt = icTot !== null ? `${Math.round(icTot)}%` : "--%";
+      document.getElementById("valCloud").textContent = `EC ${ecTxt} · IC ${icTxt}`;
+      document.getElementById("subCloudLayers").innerHTML =
+        `ECMWF: B ${w.cloud_ecmwf_low_pct ?? "--"}% · M ${w.cloud_ecmwf_mid_pct ?? "--"}% · A ${w.cloud_ecmwf_high_pct ?? "--"}%<br/>` +
+        `ICON: B ${w.cloud_low_pct ?? "--"}% · M ${w.cloud_mid_pct ?? "--"}% · A ${w.cloud_high_pct ?? "--"}%`;
+      const cloudVals = [ecTot, icTot].filter(v => v !== null);
+      const cloudAvg = cloudVals.length ? cloudVals.reduce((a, b) => a + b, 0) / cloudVals.length : 0;
+      setBar("barCloud", cloudAvg, 50, 85);
 
       document.getElementById("valDust").textContent = aq.dust_ug_m3 !== null ? `${aq.dust_ug_m3.toFixed(0)} µg/m³` : "--";
       document.getElementById("subAQ").textContent =

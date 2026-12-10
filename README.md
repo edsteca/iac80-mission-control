@@ -28,7 +28,7 @@ Monitor web local en tiempo real (`http://127.0.0.1:8765`) diseñado como tabler
 ```mermaid
 flowchart TB
     subgraph EXT["Fuentes Externas y Catálogo"]
-        OpenMeteo["Open-Meteo Forecast API (ECMWF IFS 2390 m)"]
+        OpenMeteo["Open-Meteo Dual Forecast (ECMWF IFS 9km + ICON DWD)"]
         CAMS["Open-Meteo Air Quality API (Copernicus CAMS Calima)"]
         Catalog["Catálogo J2000 y Límites IAC80"]
     end
@@ -106,7 +106,7 @@ sequenceDiagram
   - Indicador en UI de antigüedad de caché (`Cache meteo: N s`) y degradación elegante: si falla la red o Open-Meteo responde con error, el servidor conserva el último estado válido en caché o marca la telemetría externa como no disponible sin interrumpir los relojes ni las efemérides `Astropy`.
   - Curvas nocturnas cacheadas por fecha de noche (`_CURVE_CACHE`) para evitar recalcular mallas temporales de 53 puntos cada 20 segundos.
 - **Trade-offs de Diseño:**
-  - **Modelo numérico vs. sensor físico de cúpula:** Open-Meteo (ECMWF IFS) es muy preciso en temperatura, humedad sinóptica y tendencia de cirros altos, pero suaviza la orografía y **puede subestimar rachas reales de viento en la cresta de Izaña**. Por ello, el dashboard muestra un aviso explícito en el pie de página e incluye campos de cabina para registrar los valores locales del panel **Meteo-OT / DIMMA** del observatorio.
+  - **Modelo numérico dual (`ECMWF IFS 9 km` vs `ICON DWD`) vs. sensor físico de cúpula:** el dashboard consulta ambos modelos en paralelo porque suelen divergir en nubosidad alta/media sobre Canarias (`ICON` tiende a ser más conservador con cirros altos que `ECMWF IFS`). Además, los modelos numéricos suavizan la orografía y **pueden subestimar rachas reales de viento en la cresta de Izaña**. Por ello, el dashboard muestra un aviso explícito en el pie de página e incluye campos de cabina para registrar los valores locales del panel **Meteo-OT / DIMMA** del observatorio.
   - **SVG nativo vs. librerías JS de gráficas:** renderizar los gráficos en SVG puro elimina dependencias externas (funciona incluso en redes VPN restringidas sin acceso a CDNs) y mantiene todo el frontend en un único archivo `index.html`.
 
 ---
