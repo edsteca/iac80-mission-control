@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "Si utilizas este software o su arquitectura en observaciones o docencia, por favor cítalo como se indica a continuación."
+title: "IAC80 · CAMELOT2 Mission Control: Real-Time Observatory Dashboard"
+type: software
+authors:
+  - family-names: "Camelo Castillo"
+    given-names: "Edward Steven"
+    alias: "Edward Camelo"
+license: "MIT"
+year: 2026
+repository-code: "https://github.com/edsteca/iac80-mission-control"
+keywords:
+  - astronomy
+  - astrophysics
+  - astropy
+  - observatory
+  - teide-observatory
+  - iac80
+  - camelot2
+  - mission-control
